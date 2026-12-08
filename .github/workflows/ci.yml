@@ -16,11 +16,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Resolve dependency locks
+      - name: Validate committed dependency locks
+        shell: bash
         run: |
           set -euo pipefail
-          test -f Cargo.lock || cargo generate-lockfile
-          test -f demo-workspace/Cargo.lock || cargo generate-lockfile --manifest-path demo-workspace/Cargo.toml
+          git ls-files --error-unmatch Cargo.lock demo-workspace/Cargo.lock
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path demo-workspace/Cargo.toml > /dev/null
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
       - uses: actions/upload-artifact@v4
         with:
           name: resolved-cargo-locks
@@ -58,7 +61,7 @@ jobs:
           grep -F 'assertion `left == right` failed' baseline.log
           rm baseline.log
       - name: Scripted agent integration test
-        run: cargo run -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+        run: cargo run --locked -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
       - name: Verify completion and failure-to-success transition
         run: |
           python3 - <<'PY'
@@ -71,13 +74,14 @@ jobs:
           assert s['events'][-1]['action'] == 'finish' and s['events'][-1]['ok']
           PY
           cargo test --locked --manifest-path demo-workspace/Cargo.toml
-          git diff --exit-code -- demo-workspace/tests demo-workspace/Cargo.toml config.example.json demo-actions.json
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock demo-workspace/tests demo-workspace/Cargo.toml config.example.json demo-actions.json
       - name: Resume completed checkpoint
         run: |
           cp state/demo.state.json state/before-resume.json
-          cargo run -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+          cargo run --locked -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
           cmp state/demo.state.json state/before-resume.json
-          cargo run -- status state/demo.state.json
+          cargo run --locked -- status state/demo.state.json
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
   audit:
     needs: resolve
     runs-on: ubuntu-latest
@@ -93,6 +97,9 @@ jobs:
           path: .
       - run: cargo install cargo-audit --locked
       - run: cargo audit
+      - name: Audit independent demo lockfile
+        run: cargo audit --file demo-workspace/Cargo.lock
+      - run: git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
   deny:
     needs: resolve
     runs-on: ubuntu-latest
@@ -112,6 +119,7 @@ jobs:
         run: cargo deny --locked check
       - name: Check independent demo dependency policy
         run: cargo deny --locked --manifest-path demo-workspace/Cargo.toml --config deny.toml check
+      - run: git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

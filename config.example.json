@@ -1,6 +1,6 @@
 {
   "goal": "Fix the add function in src/lib.rs. Do not change acceptance tests.",
-  "acceptance": ["add returns a + b", "cargo test --quiet passes without editing tests"],
+  "acceptance": ["add returns a + b", "cargo test --locked --quiet passes without editing tests"],
   "workspace": "demo-workspace",
   "read_roots": ["src", "tests", "Cargo.toml"],
   "write_roots": ["src"],
@@ -8,5 +8,5 @@
   "model": "qwen2.5-coder:3b",
   "max_steps": 30,
   "json_mode": true,
-  "checks": [{"name":"cargo-test", "program":"cargo", "args":["test", "--quiet"], "timeout_secs":120}]
+  "checks": [{"name":"cargo-test", "program":"cargo", "args":["test", "--locked", "--quiet"], "timeout_secs":120}]
 }
