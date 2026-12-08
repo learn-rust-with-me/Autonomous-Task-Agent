@@ -21,6 +21,14 @@ allow = [
     "Zlib",
 ]
 
+# Scoped allowance for Mozilla/CCADB root CA data, not an advisory waiver.
+# Review this exact version in PR #1; do not extend automatically.
+# License text must accompany redistributed data: https://spdx.org/licenses/CDLA-Permissive-2.0.html
+[[licenses.exceptions]]
+name = "webpki-roots"
+version = "=1.0.12"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
