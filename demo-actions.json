@@ -1,0 +1,8 @@
+[
+  {"action":"plan","items":["Read source and acceptance tests", "Run baseline tests", "Fix addition", "Verify acceptance"]},
+  {"action":"read","path":"src/lib.rs"},
+  {"action":"read","path":"tests/acceptance.rs"},
+  {"action":"check"},
+  {"action":"write","path":"src/lib.rs","content":"pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"},
+  {"action":"finish","summary":"Fixed addition; configured cargo test must pass."}
+]

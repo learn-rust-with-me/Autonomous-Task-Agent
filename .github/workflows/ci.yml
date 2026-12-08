@@ -1,0 +1,165 @@
+name: Rust CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Validate committed dependency locks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch Cargo.lock demo-workspace/Cargo.lock
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 --manifest-path demo-workspace/Cargo.toml > /dev/null
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved-cargo-locks
+          path: |
+            Cargo.lock
+            demo-workspace/Cargo.lock
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  test:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved-cargo-locks
+          path: .
+      - run: cargo test --locked --all-targets
+      - name: Confirm intended baseline failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cargo test --locked --manifest-path demo-workspace/Cargo.toml > baseline.log 2>&1; then
+            cat baseline.log
+            echo 'Demo unexpectedly passed before the fix' >&2
+            exit 1
+          fi
+          cat baseline.log
+          grep -F 'test adds_integers ... FAILED' baseline.log
+          grep -F 'assertion `left == right` failed' baseline.log
+          rm baseline.log
+      - name: Scripted agent integration test
+        run: cargo run --locked -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+      - name: Verify completion and failure-to-success transition
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          s = json.loads(Path('state/demo.state.json').read_text())
+          assert s['status'] == 'completed', s['status']
+          assert s['steps'] == 6, s['steps']
+          assert any(e['action'] == 'check' and not e['ok'] for e in s['events'])
+          assert s['events'][-1]['action'] == 'finish' and s['events'][-1]['ok']
+          PY
+          cargo test --locked --manifest-path demo-workspace/Cargo.toml
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock demo-workspace/tests demo-workspace/Cargo.toml config.example.json demo-actions.json
+      - name: Resume completed checkpoint
+        run: |
+          cp state/demo.state.json state/before-resume.json
+          cargo run --locked -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+          cmp state/demo.state.json state/before-resume.json
+          cargo run --locked -- status state/demo.state.json
+          git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
+  audit:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved-cargo-locks
+          path: .
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+      - name: Audit independent demo lockfile
+        run: cargo audit --file demo-workspace/Cargo.lock
+      - run: git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
+  deny:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved-cargo-locks
+          path: .
+      - name: Install Cargo Deny
+        run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: Check agent dependency policy
+        run: cargo deny --locked check
+      - name: Check independent demo dependency policy
+        run: cargo deny --locked --manifest-path demo-workspace/Cargo.toml --config deny.toml check
+      - run: git diff --exit-code -- Cargo.lock demo-workspace/Cargo.lock
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install verified Gitleaks binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --show-error --silent --location --retry 3 --output gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' gitleaks.tar.gz | sha256sum --check --strict
+          mkdir -p gitleaks-bin
+          tar -xzf gitleaks.tar.gz -C gitleaks-bin gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - name: Scan complete fetched Git history
+        run: gitleaks git --log-opts="--all" --redact=100 --ignore-gitleaks-allow --exit-code 1 .
+  security-gate:
+    if: ${{ always() }}
+    needs: [resolve, test, audit, deny, gitleaks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every check to succeed
+        env:
+          RESOLVE: ${{ needs.resolve.result }}
+          TEST: ${{ needs.test.result }}
+          AUDIT: ${{ needs.audit.result }}
+          DENY: ${{ needs.deny.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for check in "$RESOLVE" "$TEST" "$AUDIT" "$DENY" "$GITLEAKS"; do
+            if [ "$check" != success ]; then
+              echo "Security gate failed: one or more required jobs did not succeed."
+              exit 1
+            fi
+          done
+          echo "Security gate passed."
