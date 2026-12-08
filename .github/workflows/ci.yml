@@ -111,7 +111,7 @@ jobs:
       - name: Check agent dependency policy
         run: cargo deny --locked check
       - name: Check independent demo dependency policy
-        run: cargo deny --locked --manifest-path demo-workspace/Cargo.toml check --config deny.toml
+        run: cargo deny --locked --manifest-path demo-workspace/Cargo.toml --config deny.toml check
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10

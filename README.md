@@ -140,7 +140,7 @@ cargo generate-lockfile
 cargo generate-lockfile --manifest-path demo-workspace/Cargo.toml
 cargo audit
 cargo deny --locked check
-cargo deny --locked --manifest-path demo-workspace/Cargo.toml check --config deny.toml
+cargo deny --locked --manifest-path demo-workspace/Cargo.toml --config deny.toml check
 gitleaks git --log-opts="--all" --redact=100 --ignore-gitleaks-allow --exit-code 1 .
 ```
 
