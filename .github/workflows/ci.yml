@@ -1,0 +1,64 @@
+name: Rust CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --all-targets
+      - name: Confirm intended baseline failure
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cargo test --manifest-path demo-workspace/Cargo.toml > baseline.log 2>&1; then
+            cat baseline.log
+            echo 'Demo unexpectedly passed before the fix' >&2
+            exit 1
+          fi
+          cat baseline.log
+          grep -F 'test adds_integers ... FAILED' baseline.log
+          grep -F 'assertion `left == right` failed' baseline.log
+          rm baseline.log
+      - name: Scripted agent integration test
+        run: cargo run -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+      - name: Verify completion and failure-to-success transition
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          s = json.loads(Path('state/demo.state.json').read_text())
+          assert s['status'] == 'completed', s['status']
+          assert s['steps'] == 6, s['steps']
+          assert any(e['action'] == 'check' and not e['ok'] for e in s['events'])
+          assert s['events'][-1]['action'] == 'finish' and s['events'][-1]['ok']
+          PY
+          cargo test --manifest-path demo-workspace/Cargo.toml
+          git diff --exit-code -- demo-workspace/tests demo-workspace/Cargo.toml config.example.json demo-actions.json
+      - name: Resume completed checkpoint
+        run: |
+          cp state/demo.state.json state/before-resume.json
+          cargo run -- run config.example.json state/demo.state.json --script demo-actions.json --allow-write --allow-checks
+          cmp state/demo.state.json state/before-resume.json
+          cargo run -- status state/demo.state.json
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo generate-lockfile
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
