@@ -3,7 +3,8 @@
 Scope: learn-rust-with-me/Autonomous-Task-Agent. Read the current branch and issue before editing. Use a dedicated feature branch and PR. Never commit or push directly to main, merge without the repository owner's approval, force-push, delete branches, or weaken security controls.
 
 ## Definition of done
-- Run cargo test --all-targets and the deterministic agent demo. Inspect actual CI results.
+- Run cargo test --locked --all-targets and the deterministic agent demo. Inspect actual CI results, cargo audit, cargo deny, Gitleaks and aggregate security-gate. Never suppress findings or disable checks merely to obtain green CI.
+- Dependency license/source allowlist changes and advisory exceptions require explicit justification and review; no automatic exceptions. Never print or commit secrets. Use generated lockfiles, not fabricated ones.
 - Keep acceptance tests and configuration independent of agent-written files; never weaken tests to make CI green.
 - Review path escape, secret disclosure, command execution, credential exposure and unsafe retry behavior.
 - Do not claim model-driven success based on a scripted demo or invent Cargo.lock or test results.

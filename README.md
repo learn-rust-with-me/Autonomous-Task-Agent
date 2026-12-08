@@ -2,7 +2,7 @@
 
 Agent dòng lệnh viết bằng Rust. Nhận một mục tiêu và tiêu chí nghiệm thu, lập kế hoạch, đọc/sửa tệp trong phạm vi đã cấp, chạy kiểm tra do người dùng khai báo, phản hồi lỗi cho mô hình và tiếp tục đến khi kiểm tra đạt hoặc chạm điều kiện dừng.
 
-**Trạng thái bản phát hành:** prototype mã nguồn. Chưa biên dịch hoặc chạy Rust trong môi trường tạo ZIP (không có Rust/Cargo, không có kết nối tải toolchain). Workflow CI và unit tests được cung cấp để chạy trên máy của bạn; không có kết quả CI thực tế đi kèm. Chưa có Cargo.lock; tạo bằng Cargo và commit sau khi kiểm tra thành công. Không coi bản này là production-ready hoặc sandbox bảo mật.
+**Trạng thái:** Bootstrap v0.1.0 đang được review tại PR #1. Baseline commit `d19ac77` đã vượt qua Rust build, 9 unit tests, demo bằng script, checkpoint/resume và cargo audit trên hai workflow 48097726326, 48097743721. Security Gate mới cần vượt qua CI riêng trước khi nghiệm thu. Đây vẫn là prototype, không phải production-ready hay sandbox bảo mật. Lockfile thật được Cargo tạo trong CI và lưu thành artifact để review, sau đó commit; chưa coi lockfile đã được commit.
 
 ## 1. Cài đặt
 
@@ -131,4 +131,16 @@ v1.0: chỉ sau khi đã chạy CI, kiểm thử end-to-end, threat modeling và
 
 ## CI và bảo mật
 
-GitHub Actions chạy unit test, kiểm tra baseline lỗi, demo sửa lỗi bằng script, nghiệm thu và resume. Job audit tạo Cargo.lock thật bằng Cargo trước khi kiểm tra dependency. Chưa có kết quả chạy thực tế. Demo script không phải bằng chứng về năng lực mô hình AI.
+GitHub Actions dùng cùng bộ lockfile do job `resolve` cung cấp cho các job test, audit và deny. Unit test, baseline lỗi, demo sửa lỗi bằng script, nghiệm thu và resume vẫn được kiểm tra. Cargo Audit quét dependency; Cargo Deny 0.22.3 kiểm tra advisory, giấy phép, dependency và nguồn registry theo `deny.toml`; Gitleaks 8.30.1 kiểm tra lịch sử Git với output che bí mật và SHA-256 của binary đã xác minh từ bản phát hành chính thức. Job `security-gate` thất bại nếu bất kỳ job bắt buộc nào thất bại, bị hủy hoặc bị bỏ qua. Không dùng `continue-on-error` cho các kiểm tra này. Quyền workflow chỉ `contents: read`; không lưu credentials checkout. Demo script không phải bằng chứng về năng lực mô hình AI. Cấu hình ruleset/branch protection yêu cầu `security-gate` trước merge là bước quản trị riêng; chưa tự thay đổi cài đặt repository.
+
+Chạy kiểm tra cục bộ sau khi đã cài công cụ:
+
+```sh
+cargo generate-lockfile
+cargo generate-lockfile --manifest-path demo-workspace/Cargo.toml
+cargo audit
+cargo deny --locked check
+cargo deny --locked --manifest-path demo-workspace/Cargo.toml check --config deny.toml
+gitleaks git --log-opts="--all" --redact=100 --ignore-gitleaks-allow --exit-code 1 .
+```
+
