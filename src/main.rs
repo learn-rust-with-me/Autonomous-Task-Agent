@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use fs2::FileExt;
 use reqwest::{blocking::Client, Url};
 use serde::{Deserialize, Serialize};
